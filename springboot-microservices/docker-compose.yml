@@ -1,0 +1,202 @@
+version: '3.8'
+
+services:
+
+  # ============ PostgreSQL ============
+  postgres:
+    image: postgres:16-alpine
+    container_name: microservices-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-myapp}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-myapp_secret_2024}
+      POSTGRES_MULTIPLE_DATABASES: ${AUTH_DB:-auth_db},${PROGRESS_DB:-progress_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/create-multiple-dbs.sh:/docker-entrypoint-initdb.d/create-multiple-dbs.sh
+    ports:
+      - "5432:5432"
+    networks:
+      - microservices-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-myapp}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ============ Loki (log store) ============
+  loki:
+    image: grafana/loki:2.9.4
+    container_name: loki
+    restart: unless-stopped
+    ports:
+      - "3100:3100"
+    command: -config.file=/etc/loki/local-config.yaml
+    networks:
+      - microservices-network
+
+  # ============ Grafana (log + trace UI) ============
+  grafana:
+    image: grafana/grafana:10.3.3
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - loki
+      - zipkin
+    networks:
+      - microservices-network
+
+  # ============ Zipkin (distributed tracing UI) ============
+  zipkin:
+    image: openzipkin/zipkin:3
+    container_name: zipkin
+    restart: unless-stopped
+    ports:
+      - "9411:9411"
+    networks:
+      - microservices-network
+
+  # ============ Eureka Server ============
+  eureka-server:
+    build:
+      context: ./eureka-server
+      dockerfile: Dockerfile
+    image: myapp/eureka-server:latest
+    container_name: eureka-server
+    restart: unless-stopped
+    ports:
+      - "8761:8761"
+    networks:
+      - microservices-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8761/actuator/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - LOKI_URL=http://loki:3100/loki/api/v1/push
+
+  # ============ Auth Service ============
+  auth-service:
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    image: myapp/auth-service:latest
+    container_name: auth-service
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - microservices-network
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${AUTH_DB:-auth_db}
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-myapp}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-myapp_secret_2024}
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+      - JWT_ACCESS_EXPIRATION=${JWT_ACCESS_EXPIRATION:-900000}
+      - JWT_REFRESH_EXPIRATION=${JWT_REFRESH_EXPIRATION:-604800000}
+      - LOKI_URL=http://loki:3100/loki/api/v1/push
+      - ZIPKIN_URL=http://zipkin:9411/api/v2/spans
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/actuator/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+    volumes:
+      - ./certs:/app/certs:ro
+
+  # ============ Progress Service ============
+  progress-service:
+    build:
+      context: ./progress-service
+      dockerfile: Dockerfile
+    image: myapp/progress-service:latest
+    container_name: progress-service
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - microservices-network
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${PROGRESS_DB:-progress_db}
+      - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER:-myapp}
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-myapp_secret_2024}
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+      - LOKI_URL=http://loki:3100/loki/api/v1/push
+      - ZIPKIN_URL=http://zipkin:9411/api/v2/spans
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+    volumes:
+      - ./certs:/app/certs:ro
+
+  # ============ API Gateway ============
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    image: myapp/api-gateway:latest
+    container_name: api-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    networks:
+      - microservices-network
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+      - LOKI_URL=http://loki:3100/loki/api/v1/push
+      - ZIPKIN_URL=http://zipkin:9411/api/v2/spans
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+    volumes:
+      - ./certs:/app/certs:ro
+
+volumes:
+  postgres_data:
+    name: microservices-postgres-data
+  grafana_data:
+    name: microservices-grafana-data
+
+networks:
+  microservices-network:
+    name: microservices-network
+    driver: bridge

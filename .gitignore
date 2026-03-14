@@ -1,0 +1,35 @@
+# Claude internal files
+.claude/
+
+# Windows leftover
+nul
+
+# Node
+node_modules/
+dist/
+.next/
+tmp/
+
+# Java build
+target/
+build/
+*.class
+*.jar
+*.war
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Personal notes
+Notes.docx
+
+# Environment files (contain passwords)
+.env
+*.env
+nx-microfrontend
