@@ -14,12 +14,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.security.KeyFactory;
-import java.security.NoSuchAlgorithmException;
-import java.security.PublicKey;
-import java.security.interfaces.RSAPublicKey;
-import java.security.spec.InvalidKeySpecException;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import java.util.Date;
+import com.myapp.gateway.exception.KeyFileNotFoundException; // CB-FIX: CWE-UNKNOWN — define-dedicated-exception
+
+@Component
+@Slf4j
 import java.util.Date;
 
 @Component
@@ -40,12 +41,12 @@ public class JwtUtil {
 
     private String loadKeyContent(String location) throws IOException {
         if (location.startsWith("file:")) {
-            String filePath = location.substring(5);
-            return Files.readString(Paths.get(filePath), StandardCharsets.UTF_8);
-        } else {
-            String classpathLocation = location.replace("classpath:", "");
             InputStream inputStream = getClass().getClassLoader().getResourceAsStream(classpathLocation);
             if (inputStream == null) {
+                throw new KeyFileNotFoundException("Key file not found at: " + location); // CB-FIX: CWE-UNKNOWN — define-dedicated-exception
+            }
+            return new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
+        }
                 throw new RuntimeException("Key file not found at: " + location);
             }
             return new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
@@ -66,7 +67,7 @@ public class JwtUtil {
             PublicKey pk = keyFactory.generatePublic(spec);
             return (RSAPublicKey) pk;
         } catch (IOException | NoSuchAlgorithmException | InvalidKeySpecException e) {
-            throw new RuntimeException("Failed to load public key", e);
+            throw new PublicKeyLoadingException("Failed to load public key", e); // CB-FIX: CWE-UNKNOWN — define-dedicated-exception
         }
     }
 
@@ -102,13 +103,13 @@ public class JwtUtil {
             throw new RuntimeException("Failed to extract JWT claims", e);
         }
     }
-
-    public String extractEmail(String token) {
+    public JWTClaimsSet extractClaims(String token) {
         try {
-            return extractClaims(token).getSubject();
+            SignedJWT signedJWT = SignedJWT.parse(token);
+            return signedJWT.getJWTClaimsSet(); // CB-FIX: CWE-UNKNOWN — define-dedicated-exception
         } catch (Exception e) {
-            log.error("Failed to extract email from token: {}", e.getMessage());
-            return null;
+            throw new RuntimeException("Failed to extract JWT claims", e);
+        }
         }
     }
 
