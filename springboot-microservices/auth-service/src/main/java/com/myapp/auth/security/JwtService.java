@@ -63,11 +63,11 @@ public class JwtService {
         try {
             String keyContent = loadKeyContent(privateKeyLocation);
             keyContent = keyContent
-                    .replace("-----BEGIN PRIVATE KEY-----", "")
-                    .replace("-----END PRIVATE KEY-----", "")
-                    .replace("-----BEGIN RSA PRIVATE KEY-----", "")
-                    .replace("-----END RSA PRIVATE KEY-----", "")
-                    .replaceAll("\\s+", "");
+            return keyFactory.generatePrivate(spec);
+        } catch (IOException | NoSuchAlgorithmException | InvalidKeySpecException e) {
+            throw new KeyLoadingException("Failed to load private key", e); // CB-FIX: CWE-UNKNOWN — use-specific-exception
+        }
+    }
 
             byte[] keyBytes = Base64.getDecoder().decode(keyContent);
             PKCS8EncodedKeySpec spec = new PKCS8EncodedKeySpec(keyBytes);
@@ -107,12 +107,12 @@ public class JwtService {
         } catch (IOException | NoSuchAlgorithmException | InvalidKeySpecException e) {
             throw new RuntimeException("Failed to load public key", e);
         }
+            return keyFactory.generatePublic(spec);
+        } catch (IOException | NoSuchAlgorithmException | InvalidKeySpecException e) {
+            throw new KeyLoadingException("Failed to load public key", e); // CB-FIX: CWE-UNKNOWN — use-specific-exception
+        }
     }
 
-    public String generateAccessToken(User user) {
-        Map<String, Object> extraClaims = new HashMap<>();
-        extraClaims.put("userId", user.getId().toString());
-        extraClaims.put("email", user.getEmail());
         extraClaims.put("role", user.getRole().name());
 
         return buildToken(extraClaims, user.getEmail(), accessTokenExpiration);
@@ -141,10 +141,15 @@ public class JwtService {
             return true;
         } catch (SignatureException e) {
             log.error("Invalid JWT signature: {}", e.getMessage());
-        } catch (MalformedJwtException e) {
-            log.error("Invalid JWT token: {}", e.getMessage());
-        } catch (io.jsonwebtoken.ExpiredJwtException e) {
-            log.error("JWT token is expired: {}", e.getMessage());
+        return accessTokenExpiration;
+    }
+
+    public static class KeyLoadingException extends RuntimeException { // CB-FIX: CWE-UNKNOWN — use-specific-exception
+        public KeyLoadingException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+}
         } catch (UnsupportedJwtException e) {
             log.error("JWT token is unsupported: {}", e.getMessage());
         } catch (IllegalArgumentException e) {
