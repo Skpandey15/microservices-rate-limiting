@@ -66,13 +66,13 @@ public class JwtUtil {
             PublicKey pk = keyFactory.generatePublic(spec);
             return (RSAPublicKey) pk;
         } catch (IOException | NoSuchAlgorithmException | InvalidKeySpecException e) {
+                throw new RuntimeException("Key file not found at: " + location);
+            }
+            return new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException | NoSuchAlgorithmException | InvalidKeySpecException e) { // CB-FIX: CWE-UNKNOWN — define-dedicated-exception
             throw new RuntimeException("Failed to load public key", e);
         }
     }
-
-    public boolean validateToken(String token) {
-        try {
-            SignedJWT signedJWT = SignedJWT.parse(token);
             JWSVerifier verifier = new RSASSAVerifier(getPublicKey());
 
             if (!signedJWT.verify(verifier)) {
@@ -105,11 +105,11 @@ public class JwtUtil {
 
     public String extractEmail(String token) {
         try {
-            return extractClaims(token).getSubject();
-        } catch (Exception e) {
-            log.error("Failed to extract email from token: {}", e.getMessage());
-            return null;
+            return signedJWT.getJWTClaimsSet();
+        } catch (ParseException e) { // CB-FIX: CWE-UNKNOWN — define-dedicated-exception
+            throw new RuntimeException("Failed to extract JWT claims", e);
         }
+    }
     }
 
     public String extractUserId(String token) {
