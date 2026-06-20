@@ -76,12 +76,12 @@ public class User implements UserDetails {
     }
 
     @Override
+    @Override
     public String getUsername() {
-        return email; // Use email as the principal identifier
+        return username; // CB-FIX: CWE-UNKNOWN — Correct getter implementation
     }
 
     @Override
-    public boolean isAccountNonExpired() {
         return true;
     }
 

@@ -38,11 +38,11 @@ public class ProgressService {
         else if (category != null)
             list = technologyRepository.findByUserEmailAndCategory(userEmail, category);
         else if (status != null)
-            list = technologyRepository.findByUserEmailAndStatus(userEmail, status);
-        else
             list = technologyRepository.findByUserEmailOrderByCreatedAtDesc(userEmail);
-        return list.stream().map(t -> mapToResponse(t, false)).collect(Collectors.toList());
+        return list.stream().map(t -> mapToResponse(t, false)).toList(); // CB-FIX: CWE-UNKNOWN — use-stream-toList
     }
+
+    @Transactional(readOnly = true)
 
     @Transactional(readOnly = true)
     public TechnologyResponse getTechnology(String userEmail, UUID id) {
@@ -101,17 +101,17 @@ public class ProgressService {
                     .total(lst.size())
                     .completed((int)lst.stream().filter(t->t.getStatus()==TechStatus.COMPLETED).count())
                     .inProgress((int)lst.stream().filter(t->t.getStatus()==TechStatus.IN_PROGRESS).count())
-                    .averageProgress(avg).build());
-        });
-        return ProgressSummaryResponse.builder()
-                .totalTechnologies(total)
-                .completedCount((int)techs.stream().filter(t->t.getStatus()==TechStatus.COMPLETED).count())
-                .inProgressCount((int)techs.stream().filter(t->t.getStatus()==TechStatus.IN_PROGRESS).count())
-                .notStartedCount((int)techs.stream().filter(t->t.getStatus()==TechStatus.NOT_STARTED).count())
-                .overallProgressPercentage(overall).categorySummary(catMap).build();
+                .id(t.getId()).name(t.getName()).category(t.getCategory()).description(t.getDescription())
+                .id(t.getId()).name(t.getName()).category(t.getCategory()).description(t.getDescription())
+                .totalTopics(t.getTotalTopics()).completedTopics(t.getCompletedTopics())
+                .progressPercentage(t.getProgressPercentage()).status(t.getStatus())
+                .startDate(t.getStartDate()).targetDate(t.getTargetDate()).completedDate(t.getCompletedDate())
+                .createdAt(t.getCreatedAt()).updatedAt(t.getUpdatedAt());
+        if (includeTopics) b.topics(topicRepository.findByTechnologyIdOrderByOrderIndexAsc(t.getId())
+                .stream().map(this::mapToTopicResponse).toList()); // CB-FIX: CWE-UNKNOWN — use-stream-toList
+        return b.build();
     }
-
-    private Technology findForUser(String email, UUID id) {
+    private TopicResponse mapToTopicResponse(Topic tp) {
         Technology t = technologyRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Technology","id",id));
         if (!t.getUserEmail().equals(email)) throw new UnauthorizedException("No permission for technology: "+id);
         return t;
