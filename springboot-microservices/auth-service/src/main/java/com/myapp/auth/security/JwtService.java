@@ -63,11 +63,11 @@ public class JwtService {
         try {
             String keyContent = loadKeyContent(privateKeyLocation);
             keyContent = keyContent
-                    .replace("-----BEGIN PRIVATE KEY-----", "")
-                    .replace("-----END PRIVATE KEY-----", "")
-                    .replace("-----BEGIN RSA PRIVATE KEY-----", "")
-                    .replace("-----END RSA PRIVATE KEY-----", "")
-                    .replaceAll("\\s+", "");
+            return keyFactory.generatePrivate(spec);
+        } catch (IOException | NoSuchAlgorithmException | InvalidKeySpecException e) {
+            throw new KeyLoadingException("Failed to load private key", e); // CB-FIX: CWE-UNKNOWN — use-dedicated-exception
+        }
+    }
 
             byte[] keyBytes = Base64.getDecoder().decode(keyContent);
             PKCS8EncodedKeySpec spec = new PKCS8EncodedKeySpec(keyBytes);
@@ -98,12 +98,12 @@ public class JwtService {
             keyContent = keyContent
                     .replace("-----BEGIN PUBLIC KEY-----", "")
                     .replace("-----END PUBLIC KEY-----", "")
-                    .replaceAll("\\s+", "");
-
-            byte[] keyBytes = Base64.getDecoder().decode(keyContent);
-            X509EncodedKeySpec spec = new X509EncodedKeySpec(keyBytes);
-            KeyFactory keyFactory = KeyFactory.getInstance("RSA");
             return keyFactory.generatePublic(spec);
+        } catch (IOException | NoSuchAlgorithmException | InvalidKeySpecException e) {
+            throw new KeyLoadingException("Failed to load public key", e); // CB-FIX: CWE-UNKNOWN — use-dedicated-exception
+        }
+    }
+
         } catch (IOException | NoSuchAlgorithmException | InvalidKeySpecException e) {
             throw new RuntimeException("Failed to load public key", e);
         }
@@ -141,11 +141,11 @@ public class JwtService {
             return true;
         } catch (SignatureException e) {
             log.error("Invalid JWT signature: {}", e.getMessage());
-        } catch (MalformedJwtException e) {
-            log.error("Invalid JWT token: {}", e.getMessage());
-        } catch (io.jsonwebtoken.ExpiredJwtException e) {
-            log.error("JWT token is expired: {}", e.getMessage());
-        } catch (UnsupportedJwtException e) {
+            if (inputStream == null) {
+                throw new KeyLoadingException("Key file not found at: " + location); // CB-FIX: CWE-UNKNOWN — use-dedicated-exception
+            }
+            return new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
+        }
             log.error("JWT token is unsupported: {}", e.getMessage());
         } catch (IllegalArgumentException e) {
             log.error("JWT claims string is empty: {}", e.getMessage());
